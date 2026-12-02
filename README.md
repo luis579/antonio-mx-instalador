@@ -1,17 +1,21 @@
-# ANTONIO MX - Instalador automático
+# ANTONIO MX - Instalador VLESS XHTTP
 
-Instalador unificado para VPS Ubuntu/Debian **x86_64**.
+Instalador automático para VPS Ubuntu/Debian **x86_64**. Este repositorio queda dedicado exclusivamente a VLESS XHTTP; no instala ni administra BTUN/BHTTP.
 
-Instala:
-- BTUN BHTTP principal: TCP 8080 hacia SSH local 22.
-- BTUN BHTTP secundario: TCP 8880 hacia SSH local 22.
-- VLESS XHTTP mediante Xray-core: TCP 8181.
-- Servicios systemd habilitados para iniciar al reiniciar la VPS.
-- Administrador de usuarios VLESS con UUID, enlaces, JSON y vencimientos.
+## Configuración VLESS
+
+- Transporte: **XHTTP**.
+- Seguridad: **none** (sin TLS).
+- Puerto TCP: **8181**.
+- Dominio predeterminado: `ionox.antoniomx.blog`.
+- Xray-core se instala mediante el instalador oficial utilizado por el script VLESS.
+- Administrador de usuarios con UUID automático o manual, enlaces, JSON y vencimientos.
+
+El script original `instalar-vless-xhttp.sh` se conserva sin cambios.
 
 ## Dominio
 
-El instalador configura `ionox.antoniomx.blog` como dirección y host de VLESS. Antes de usar clientes, crea un registro DNS **A** para ese dominio apuntando a la IP pública de la VPS.
+El instalador automático configura `ionox.antoniomx.blog` como dirección y host de VLESS. Antes de conectar clientes, crea un registro DNS **A** para ese dominio apuntando a la IP pública de la VPS.
 
 ## Instalación
 
@@ -21,7 +25,7 @@ Ejecutar como root en una VPS Ubuntu/Debian x86_64:
 curl -fsSL https://raw.githubusercontent.com/luis579/antonio-mx-instalador/main/install-all.sh -o /root/install-all.sh && bash /root/install-all.sh
 ```
 
-El instalador descarga los dos scripts y el binario desde este repositorio. Comprueba el SHA-256 del binario antes de instalarlo.
+El instalador descarga y ejecuta únicamente `instalar-vless-xhttp.sh`. No descarga, instala ni inicia componentes BTUN/BHTTP.
 
 ## Administrador VLESS
 
@@ -33,20 +37,18 @@ vless-xhttp-manager
 
 Desde el menú puedes crear usuarios, generar enlaces/JSON, consultar vencimientos y eliminar usuarios.
 
-## Puertos TCP
+## Puerto TCP
 
 | Servicio | Puerto | Destino |
 |---|---:|---|
-| BTUN principal | 8080 | SSH local 22 |
-| BTUN secundario | 8880 | SSH local 22 |
 | VLESS XHTTP | 8181 | Xray-core |
 
-Si el proveedor de VPS tiene un firewall externo, permite TCP 8080, 8880 y 8181.
+Permite TCP 8181 también en el firewall externo del proveedor de VPS.
 
 ## Nota importante sobre TLS
 
-El instalador VLESS original incluido en este repositorio genera la configuración XHTTP con `security: none`. Por tanto, esta instalación **no configura TLS ni certificados**. No debe confundirse con VLESS XHTTP protegido mediante HTTPS/REALITY. Para habilitar TLS habrá que preparar y validar una configuración adicional antes de exponer el servicio públicamente.
+La configuración VLESS incluida utiliza `security: none`. Por tanto, esta instalación **no configura TLS ni certificados**. No debe confundirse con VLESS XHTTP protegido mediante HTTPS/REALITY.
 
 ## Compatibilidad
 
-El binario `bilola-server` incluido es ELF Linux x86-64. Este instalador no es compatible con VPS ARM.
+El instalador está preparado para VPS Ubuntu/Debian x86_64.
