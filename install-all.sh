@@ -9,7 +9,7 @@ REPO="luis579/antonio-mx-instalador"
 BRANCH="main"
 RAW="https://raw.githubusercontent.com/${REPO}/${BRANCH}"
 DOMAIN="ionox.antoniomx.blog"
-VLESS_PORT=8181
+VLESS_PORT=""
 
 RED='\033[1;31m'
 GREEN='\033[1;32m'
@@ -36,6 +36,13 @@ fi
 
 command -v apt-get >/dev/null 2>&1 || fail "Se requiere Ubuntu/Debian con apt-get."
 command -v systemctl >/dev/null 2>&1 || fail "Se requiere systemd."
+
+echo ""
+read -r -p "Dominio para VLESS XHTTP: " DOMAIN
+[[ -n "$DOMAIN" && "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$DOMAIN" != .* && "$DOMAIN" != *. ]] || fail "Dominio no válido."
+read -r -p "Puerto TCP [8181]: " VLESS_PORT
+VLESS_PORT="${VLESS_PORT:-8181}"
+[[ "$VLESS_PORT" =~ ^[0-9]+$ ]] && (( VLESS_PORT >= 1 && VLESS_PORT <= 65535 )) || fail "Puerto TCP no válido."
 
 echo -e "${CYAN}"
 echo "======================================================"
@@ -83,7 +90,7 @@ echo "La configuración usa security=none (sin TLS)."
 echo ""
 
 # Se conserva el flujo original de configuración, activación y salida.
-printf '1\n%s\n%s\n2\n0\n' "$DOMAIN" "$DOMAIN" | bash "${WORK}/instalar-vless-xhttp.sh"
+printf '1\n%s\n%s\n2\n0\n' "$DOMAIN" "$DOMAIN" | VLESS_PORT="$VLESS_PORT" bash "${WORK}/instalar-vless-xhttp.sh"
 
 systemctl is-active --quiet xray-xhttp.service || fail "VLESS XHTTP no quedó activo. Revisa: journalctl -u xray-xhttp -n 80"
 systemctl is-enabled --quiet xray-xhttp.service || warn "El servicio Xray no quedó habilitado al arranque."
