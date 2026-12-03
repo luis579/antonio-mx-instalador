@@ -84,7 +84,7 @@ TIMER_FILE = Path("/etc/systemd/system/vless-xhttp-expire.timer")
 XRAY = Path("/usr/local/bin/xray")
 MANAGER = Path("/usr/local/bin/vless-xhttp-manager")
 
-PORT = 8181
+PORT = int(os.environ.get("VLESS_PORT", "8181"))
 PADDING = "100-1000"
 MODE = "auto"
 PATH_XHTTP = "/"
