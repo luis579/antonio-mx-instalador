@@ -1,0 +1,23 @@
+name: Validate multiprotocol installer
+
+on:
+  push:
+    branches: [feature/multiprotocol-ws-isolated]
+  pull_request:
+    branches: [main]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: bash -n instalar-vless-xhttp.sh
+      - name: Validate standalone WS manager
+        run: python3 -m py_compile multiprotocol-ws-manager.py
+      - name: Extract and validate embedded XHTTP manager
+        shell: bash
+        run: |
+          awk '/^cat > "\$APP" <<'\''PYTHON'\''$/ {inside=1; next} /^PYTHON$/ && inside {exit} inside {print}' instalar-vless-xhttp.sh > /tmp/vless-xhttp-manager.py
+          test -s /tmp/vless-xhttp-manager.py
+          python3 -m py_compile /tmp/vless-xhttp-manager.py
