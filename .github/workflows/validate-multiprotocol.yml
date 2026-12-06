@@ -21,3 +21,5 @@ jobs:
           awk '/^cat > "\$APP" <<'\''PYTHON'\''$/ {inside=1; next} /^PYTHON$/ && inside {exit} inside {print}' instalar-vless-xhttp.sh > /tmp/vless-xhttp-manager.py
           test -s /tmp/vless-xhttp-manager.py
           python3 -m py_compile /tmp/vless-xhttp-manager.py
+
+# CI validates the current branch head, including all manager revisions.
