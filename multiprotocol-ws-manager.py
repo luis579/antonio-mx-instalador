@@ -155,11 +155,15 @@ def sync(data=None):
         test = subprocess.run([str(XRAY),"run","-test","-config",str(candidate)],text=True,capture_output=True)
         if test.returncode:
             raise RuntimeError("Xray rechazó WS: "+test.stderr[-2500:])
+        current_pid = subprocess.run(["systemctl","show","-p","MainPID","--value",SERVICE],text=True,capture_output=True).stdout.strip()
+        service_active = subprocess.run(["systemctl","is-active","--quiet",SERVICE]).returncode == 0
         for port in ports:
-            probe = subprocess.run(["bash","-lc",f"ss -lntH '( sport = :{port} )'"],text=True,capture_output=True)
-            # A running xray-ws listener is allowed during reconfiguration; foreign listeners are not.
-            if probe.stdout.strip() and subprocess.run(["systemctl","is-active","--quiet",SERVICE]).returncode != 0:
-                raise RuntimeError(f"Puerto {port} ocupado por otro proceso: {probe.stdout.strip()}")
+            probe = subprocess.run(["bash","-lc",f"ss -lntpH '( sport = :{port} )'"],text=True,capture_output=True)
+            if probe.stdout.strip():
+                import re
+                pids = re.findall(r"pid=(\\d+)", probe.stdout)
+                if not service_active or not pids or any(pid != current_pid for pid in pids):
+                    raise RuntimeError(f"Puerto {port} ocupado por otro proceso: {probe.stdout.strip()}")
         unit = f"""[Unit]
 Description=Independent Xray WebSocket protocols (isolated from XHTTP)
 After=network-online.target
@@ -193,9 +197,13 @@ WantedBy=multi-user.target
             raise RuntimeError("xray-ws no quedó activo")
     except Exception:
         if candidate.exists(): candidate.unlink()
-        if 'old' in locals() and old is not None:
-            CONFIG.write_bytes(old)
-            subprocess.run(["systemctl","restart",SERVICE],check=False)
+        if 'old' in locals():
+            if old is not None:
+                CONFIG.write_bytes(old)
+                subprocess.run(["systemctl","restart",SERVICE],check=False)
+            else:
+                CONFIG.unlink(missing_ok=True)
+                subprocess.run(["systemctl","disable","--now",SERVICE],check=False)
         raise
 
 def links(data, user):
