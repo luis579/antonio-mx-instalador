@@ -68,6 +68,17 @@ def obtain_certificate(domain):
     key_pub = subprocess.check_output(["openssl", "pkey", "-in", str(key), "-pubout"])
     if cert_pub.strip() != key_pub.strip():
         raise RuntimeError("La clave privada no corresponde al certificado")
+    hook_dir = Path("/etc/letsencrypt/renewal-hooks/deploy")
+    hook_dir.mkdir(parents=True, exist_ok=True)
+    hook = hook_dir / "antonio-mx-xray-ws-reload"
+    hook.write_text(
+        "#!/bin/sh\\n"
+        + f'if [ "$RENEWED_LINEAGE" = "/etc/letsencrypt/live/{domain}" ]; then\\n'
+        + "  systemctl restart xray-ws.service\\n"
+        + "fi\\n"
+    )
+    os.chmod(hook, 0o700)
+    subprocess.run(["systemctl", "enable", "--now", "certbot.timer"], check=False)
     return str(cert), str(key)
 
 def configure(data):
