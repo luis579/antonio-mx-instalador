@@ -445,6 +445,9 @@ def export_user(s, user):
 
     print("\nEnlace VLESS:\n")
     print(make_link(s, user))
+    if WS_MANAGER.is_file():
+        subprocess.run([str(WS_MANAGER), "export", user["name"]], check=False)
+
     print("\nArchivos generados:")
     print(linkfile)
     print(jsonfile)
