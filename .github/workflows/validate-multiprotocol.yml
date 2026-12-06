@@ -23,3 +23,5 @@ jobs:
           python3 -m py_compile /tmp/vless-xhttp-manager.py
 
 # CI validates the current branch head, including all manager revisions.
+
+# Revalidate certificate renewal hook integration.
