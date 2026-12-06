@@ -161,7 +161,7 @@ def sync(data=None):
             probe = subprocess.run(["bash","-lc",f"ss -lntpH '( sport = :{port} )'"],text=True,capture_output=True)
             if probe.stdout.strip():
                 import re
-                pids = re.findall(r"pid=(\\d+)", probe.stdout)
+                pids = re.findall(r"pid=(\d+)", probe.stdout)
                 if not service_active or not pids or any(pid != current_pid for pid in pids):
                     raise RuntimeError(f"Puerto {port} ocupado por otro proceso: {probe.stdout.strip()}")
         unit = f"""[Unit]
