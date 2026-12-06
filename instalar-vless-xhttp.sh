@@ -83,6 +83,7 @@ TIMER_UNIT = Path("/etc/systemd/system/vless-xhttp-expire.service")
 TIMER_FILE = Path("/etc/systemd/system/vless-xhttp-expire.timer")
 XRAY = Path("/usr/local/bin/xray")
 MANAGER = Path("/usr/local/bin/vless-xhttp-manager")
+WS_MANAGER = Path("/usr/local/bin/vless-ws-manager")
 
 PORT = int(os.environ.get("VLESS_PORT", "8181"))
 PADDING = "100-1000"
@@ -460,6 +461,14 @@ def export_user(s, user):
         )
 
 
+def sync_ws():
+    if not WS_MANAGER.is_file():
+        print("Administrador WS no instalado; XHTTP permanece independiente.")
+        return False
+    result = subprocess.run([str(WS_MANAGER), "sync"], text=True)
+    return result.returncode == 0
+
+
 def setup():
     if STATE.exists():
         print("Ya existe una configuración. No se sobrescribirá.")
@@ -561,6 +570,13 @@ def add_user(s):
         print("No se añadió: no se pudo activar la configuración.")
         return
 
+    if not sync_ws():
+        s["users"] = previous
+        save(s)
+        activate(s)
+        print("No se añadió: falló la sincronización WS; se revirtió el alta.")
+        return
+
     export_user(s, user)
 
 
@@ -626,7 +642,14 @@ def delete_user(s):
         print("No se pudo aplicar la eliminación.")
         return
 
-    print("Usuario eliminado y servicio reiniciado.")
+    if not sync_ws():
+        s["users"] = previous
+        save(s)
+        activate(s)
+        print("No se pudo sincronizar WS; eliminación revertida.")
+        return
+
+    print("Usuario eliminado y servicios aplicados.")
     print("No compartas los enlaces antiguos de este usuario.")
 
 
@@ -678,7 +701,14 @@ def expire_users():
         print("Revisa el servicio y vuelve a intentarlo.")
         return
 
-    print("Usuarios vencidos retirados del servidor.")
+    if not sync_ws():
+        s["users"] = previous
+        save(s)
+        activate(s)
+        print("ERROR: no se pudo sincronizar WS; expiración revertida.")
+        return
+
+    print("Usuarios vencidos retirados de XHTTP y WS.")
 
 
 def uninstall():
@@ -697,10 +727,14 @@ def uninstall():
     run([
         "systemctl", "disable", "--now", SERVICE
     ], check=False)
+    run(["systemctl", "disable", "--now", "xray-ws"], check=False)
 
     TIMER_FILE.unlink(missing_ok=True)
     TIMER_UNIT.unlink(missing_ok=True)
     UNIT.unlink(missing_ok=True)
+    Path("/etc/systemd/system/xray-ws.service").unlink(missing_ok=True)
+    Path("/etc/xray-vless-xhttp/ws-config.json").unlink(missing_ok=True)
+    Path("/usr/local/bin/vless-ws-manager").unlink(missing_ok=True)
 
     run(["systemctl", "daemon-reload"])
 
@@ -728,6 +762,7 @@ def menu():
 7. Estado del servicio
 8. Ver últimos errores
 9. Desinstalar administrador y borrar sus datos
+10. Configurar VLESS/VMess/Trojan sobre WS y TLS
 0. Salir
 """)
 
@@ -783,6 +818,12 @@ def menu():
         elif choice == "9":
             uninstall()
 
+        elif choice == "10":
+            if not s:
+                print("Primero configura el servidor.")
+            else:
+                run([str(WS_MANAGER)], check=False)
+
         elif choice == "0":
             break
 
@@ -801,7 +842,10 @@ if __name__ == "__main__":
         menu()
 PYTHON
 chmod 700 "$APP"
-python3 -m py_compile "$APP"
+echo "== Instalando módulo WS aislado =="
+curl -fsSL "https://raw.githubusercontent.com/luis579/antonio-mx-instalador/feature/multiprotocol-ws-isolated/multiprotocol-ws-manager.py" -o /usr/local/bin/vless-ws-manager
+chmod 700 /usr/local/bin/vless-ws-manager
+python3 -m py_compile "$APP" /usr/local/bin/vless-ws-manager
 chown root:root "$APP"
 
 echo "== 4/5: Instalación base completada =="
