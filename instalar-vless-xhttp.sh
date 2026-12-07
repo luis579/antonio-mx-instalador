@@ -21,10 +21,27 @@ for service in x-ui 3x-ui v2ray xray xray-xhttp; do
   fi
 done
 
-if [[ -e "$APP_DIR/manager.json" || -e "$APP" || -e "/etc/systemd/system/xray-xhttp.service" ]]; then
-  echo "ERROR: ya existen archivos del administrador o del servicio independiente."
+# Rechazar instalaciones/datos existentes. El ejecutable del gestor puede
+# quedar huérfano si una desinstalación anterior eliminó los datos pero no el script.
+if [[ -e "$APP_DIR/manager.json" || -e "$APP_DIR/config.json" || -e "/etc/systemd/system/xray-xhttp.service" ]]; then
+  echo "ERROR: todavía existen datos o la unidad de VLESS XHTTP."
   echo "No se sobrescribirá ninguna configuración existente."
   exit 1
+fi
+
+# Si solo quedó el ejecutable del administrador, conservarlo en backup y
+# retirarlo para permitir la reinstalación. No borrar directorios ni datos ajenos.
+if [[ -e "$APP" || -L "$APP" ]]; then
+  if [[ ! -f "$APP" || -L "$APP" ]]; then
+    echo "ERROR: $APP existe pero no es un archivo regular seguro."
+    echo "No se modificó nada; revisa ese archivo manualmente."
+    exit 1
+  fi
+  ORPHAN_BACKUP="/var/backups/antonio-mx-xhttp-reinstall/$(date -u +%Y%m%dT%H%M%SZ)"
+  install -d -m 0700 "$ORPHAN_BACKUP"
+  cp -a "$APP" "$ORPHAN_BACKUP/vless-xhttp-manager.orphan"
+  rm -f -- "$APP"
+  echo "Gestor huérfano respaldado en: $ORPHAN_BACKUP/vless-xhttp-manager.orphan"
 fi
 
 if command -v ss >/dev/null 2>&1 && ss -lntH '( sport = :8181 )' | grep -q .; then
@@ -745,6 +762,8 @@ def uninstall():
     run(["systemctl", "daemon-reload"])
 
     shutil.rmtree(BASE, ignore_errors=True)
+    # Eliminar también el propio ejecutable para que no bloquee una reinstalación.
+    MANAGER.unlink(missing_ok=True)
 
     print("Administrador, usuarios y datos propios eliminados.")
     print("Xray-core se conserva para no romper otros servicios.")
