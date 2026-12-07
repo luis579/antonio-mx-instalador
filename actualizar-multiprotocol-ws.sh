@@ -5,7 +5,7 @@ set -Eeuo pipefail
 umask 077
 
 REPO="luis579/antonio-mx-instalador"
-MODULE_COMMIT="6490fd672fd36fc101a5d43a0753db01fcbe787b"
+MODULE_COMMIT="6866096b819c648e49422192ad7298b5a8d19e53"
 MODULE_URL="https://raw.githubusercontent.com/${REPO}/${MODULE_COMMIT}/multiprotocol-ws-manager.py"
 BASE="/etc/xray-vless-xhttp"
 STATE="${BASE}/manager.json"
