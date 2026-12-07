@@ -31,7 +31,19 @@ def save(data):
 
 def active_users(data):
     now = int(time.time())
-    return [u for u in data["users"] if u.get("expires_at") is None or int(u.get("expires_at") or 0) > now]
+    active = []
+    for user in data["users"]:
+        expiration = user.get("expires_at")
+        if expiration is None:
+            active.append(user)
+            continue
+        try:
+            if int(expiration) > now:
+                active.append(user)
+        except (TypeError, ValueError):
+            # Igual que el gestor XHTTP: una fecha dañada no elimina usuarios.
+            active.append(user)
+    return active
 
 def ask(prompt, default=""):
     value = input(f"{prompt}" + (f" [{default}]" if default else "") + ": ").strip()
@@ -109,8 +121,15 @@ def configure(data):
         domain = ask("Dominio DNS apuntando a este VPS", data.get("host", data.get("address","")))
         cert, key = obtain_certificate(domain)
         ws["domain"], ws["cert"], ws["key"] = domain, cert, key
-    save(data)
-    sync(data)
+    original = json.loads(json.dumps(data))
+    try:
+        save(data)
+        sync(data)
+    except Exception:
+        data.clear()
+        data.update(original)
+        save(data)
+        raise
 
 def build(data):
     ws = data["ws"]
@@ -152,9 +171,15 @@ def sync(data=None):
         raise RuntimeError("Conflicto de puertos; no se aplicaron cambios.")
     if ws.get("tls"):
         cert, key = Path(ws.get("cert","")), Path(ws.get("key",""))
-        if not cert.is_file() or not key.is_file():
-            raise RuntimeError("TLS activado pero faltan certificado/clave.")
+        domain = ws.get("domain", "")
+        if not domain or not cert.is_file() or not key.is_file():
+            raise RuntimeError("TLS activado pero faltan dominio, certificado o clave.")
+        subprocess.run(["openssl","x509","-in",str(cert),"-noout","-checkhost",domain],check=True)
         subprocess.run(["openssl","x509","-in",str(cert),"-noout","-checkend","86400"],check=True)
+        cert_pub = subprocess.check_output(["openssl","x509","-in",str(cert),"-pubkey","-noout"])
+        key_pub = subprocess.check_output(["openssl","pkey","-in",str(key),"-pubout"])
+        if cert_pub.strip() != key_pub.strip():
+            raise RuntimeError("La clave privada no corresponde al certificado TLS.")
     for u in data["users"]:
         if not u.get("trojan_password"):
             u["trojan_password"] = secrets.token_urlsafe(24)
@@ -191,8 +216,11 @@ LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 """
-        UNIT.write_text(unit); os.chmod(UNIT,0o644)
         old = CONFIG.read_bytes() if CONFIG.exists() else None
+        old_unit = UNIT.read_bytes() if UNIT.exists() else None
+        old_unit_mode = (UNIT.stat().st_mode & 0o777) if UNIT.exists() else 0o644
+        ws_was_active = subprocess.run(["systemctl","is-active","--quiet",SERVICE]).returncode == 0
+        UNIT.write_text(unit); os.chmod(UNIT,0o644)
         new = candidate.read_bytes()
         if old == new:
             candidate.unlink(missing_ok=True)
@@ -207,13 +235,23 @@ WantedBy=multi-user.target
         if subprocess.run(["systemctl","is-active","--quiet",SERVICE]).returncode != 0:
             raise RuntimeError("xray-ws no quedó activo")
     except Exception:
-        if candidate.exists(): candidate.unlink()
+        if candidate.exists():
+            candidate.unlink()
         if 'old' in locals():
             if old is not None:
                 CONFIG.write_bytes(old)
-                subprocess.run(["systemctl","restart",SERVICE],check=False)
+                os.chmod(CONFIG,0o600)
             else:
                 CONFIG.unlink(missing_ok=True)
+            if old_unit is not None:
+                UNIT.write_bytes(old_unit)
+                os.chmod(UNIT,old_unit_mode)
+            else:
+                UNIT.unlink(missing_ok=True)
+            subprocess.run(["systemctl","daemon-reload"],check=False)
+            if old is not None and ws_was_active:
+                subprocess.run(["systemctl","restart",SERVICE],check=False)
+            elif old is None:
                 subprocess.run(["systemctl","disable","--now",SERVICE],check=False)
         raise
 
