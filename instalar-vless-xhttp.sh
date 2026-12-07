@@ -475,6 +475,95 @@ def sync_ws():
     return result.returncode == 0
 
 
+def ws_admin_menu(s):
+    if not WS_MANAGER.is_file():
+        print("No está instalado el módulo WS. Actualiza el administrador.")
+        return
+
+    protocols = {"1": "vless", "2": "vmess", "3": "trojan"}
+    while True:
+        data = load() or s
+        ws = data.setdefault("ws", {"enabled": {}, "ports": {}, "tls": False})
+        ws.setdefault("enabled", {})
+        ws.setdefault("ports", {})
+        print("""
+╔══════════════════════════════════════════════════════╗
+║       ANTONIO MX • ADMINISTRADOR WS INTEGRADO       ║
+╚══════════════════════════════════════════════════════╝""")
+        for key, proto in protocols.items():
+            state = "ACTIVO" if ws["enabled"].get(proto) else "DESACTIVADO"
+            port = ws["ports"].get(proto, "AUTO")
+            print(f"{key}. {proto.upper()} WS • {state} • TCP {port}")
+        print(f"TLS compartido: {'ACTIVO' if ws.get('tls') else 'DESACTIVADO (SIN TLS)'}")
+        print("4. Configurar TLS compartido (opcional)")
+        print("5. Estado general WS")
+        print("0. Volver al menú principal")
+        choice = ask("Selecciona una opción", "0")
+
+        if choice in protocols:
+            proto = protocols[choice]
+            while True:
+                data = load() or data
+                ws = data.setdefault("ws", {"enabled": {}, "ports": {}, "tls": False})
+                enabled = bool(ws.get("enabled", {}).get(proto))
+                port = ws.get("ports", {}).get(proto, "AUTO")
+                print(f"\\n--- {proto.upper()} WS ---")
+                print(f"Estado: {'ACTIVO' if enabled else 'DESACTIVADO'} | Puerto: {port}")
+                print("1. Habilitar / configurar puerto")
+                print("2. Deshabilitar únicamente este protocolo")
+                print("3. Crear usuario (UUID compartido)")
+                print("4. Eliminar usuario (de los cuatro protocolos)")
+                print("5. Listar usuarios")
+                print("6. Generar configuración / enlace de este protocolo")
+                print("0. Volver")
+                action = ask("Opción", "0")
+
+                if action == "1":
+                    subprocess.run([str(WS_MANAGER), "configure-protocol", proto], check=False)
+                elif action == "2":
+                    subprocess.run([str(WS_MANAGER), "disable-protocol", proto], check=False)
+                elif action == "3":
+                    add_user(data)
+                elif action == "4":
+                    delete_user(data)
+                elif action == "5":
+                    list_users(data)
+                elif action == "6":
+                    if not enabled:
+                        print("Primero habilita este protocolo.")
+                    else:
+                        list_users(data)
+                        if data.get("users"):
+                            try:
+                                n = int(ask("Número del usuario")) - 1
+                                user = data["users"][n]
+                                if is_expired(user):
+                                    print("El usuario está vencido.")
+                                else:
+                                    subprocess.run(
+                                        [str(WS_MANAGER), "export", user["name"], proto],
+                                        check=False
+                                    )
+                            except (ValueError, IndexError):
+                                print("Selección inválida.")
+                elif action == "0":
+                    break
+                else:
+                    print("Opción no válida.")
+            continue
+
+        if choice == "4":
+            subprocess.run([str(WS_MANAGER), "configure"], check=False)
+            # El comando configure muestra estado; TLS se configura desde la opción dedicada del módulo.
+            subprocess.run([str(WS_MANAGER)], check=False)
+        elif choice == "5":
+            subprocess.run([str(WS_MANAGER), "status"], check=False)
+        elif choice == "0":
+            return
+        else:
+            print("Opción no válida.")
+
+
 def setup():
     if STATE.exists():
         print("Ya existe una configuración. No se sobrescribirá.")
@@ -768,7 +857,7 @@ def menu():
 7. Estado del servicio
 8. Ver últimos errores
 9. Desinstalar administrador y borrar sus datos
-10. Configurar VLESS/VMess/Trojan sobre WS y TLS
+10. Administrar VLESS / VMess / Trojan WS
 0. Salir
 """)
 
@@ -828,7 +917,7 @@ def menu():
             if not s:
                 print("Primero configura el servidor.")
             else:
-                run([str(WS_MANAGER)], check=False)
+                ws_admin_menu(s)
 
         elif choice == "0":
             break
@@ -849,7 +938,7 @@ if __name__ == "__main__":
 PYTHON
 chmod 700 "$APP"
 echo "== Instalando módulo WS aislado =="
-curl -fsSL "https://raw.githubusercontent.com/luis579/antonio-mx-instalador/f9679f236ae43d6e80e429a65e91d2a585a628d3/multiprotocol-ws-manager.py" -o /usr/local/bin/vless-ws-manager
+curl -fsSL "https://raw.githubusercontent.com/luis579/antonio-mx-instalador/588fe5ac8c2959779581e31d77c4fa14e7da8980/multiprotocol-ws-manager.py" -o /usr/local/bin/vless-ws-manager
 chmod 700 /usr/local/bin/vless-ws-manager
 python3 -m py_compile "$APP" /usr/local/bin/vless-ws-manager
 chown root:root "$APP"
