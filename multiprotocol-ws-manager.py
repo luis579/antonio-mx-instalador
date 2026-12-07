@@ -366,6 +366,8 @@ def main():
         sync(data)
     elif command=="configure":
         configure(data)
+    elif command=="configure-tls":
+        configure_tls(data)
     elif command=="export":
         if len(sys.argv) < 3:
             raise SystemExit("Uso: vless-ws-manager export NOMBRE [vless|vmess|trojan]")
