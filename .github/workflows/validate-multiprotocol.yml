@@ -12,7 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate shell syntax
-        run: bash -n instalar-vless-xhttp.sh
+        run: |
+          bash -n instalar-vless-xhttp.sh
+          bash -n actualizar-multiprotocol-ws.sh
       - name: Validate standalone WS manager
         run: python3 -m py_compile multiprotocol-ws-manager.py
       - name: Extract and validate embedded XHTTP manager
