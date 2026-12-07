@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Aislador WS para VLESS XHTTP Manager. XHTTP nunca se edita desde este módulo."""
-import base64, json, os, secrets, shutil, socket, subprocess, sys, time, urllib.parse
+import base64, json, os, shutil, socket, subprocess, sys, time, urllib.parse
 from pathlib import Path
 
 BASE = Path("/etc/xray-vless-xhttp")
@@ -99,17 +99,39 @@ def configure_protocol(data, proto):
     ws = data["ws"]
     defaults = {"vless": 8080, "vmess": 8081, "trojan": 8082}
     print(f"\\nConfiguración independiente: {proto.upper()} WS")
-    while True:
+    current = int(ws["ports"].get(proto, defaults[proto]))
+    raw_port = ask(f"Puerto TCP para {proto.upper()} (Enter = automático)", "")
+    if not raw_port or raw_port.lower() in ("auto", "0"):
+        candidates = []
+        for candidate in (current, defaults[proto], 443, 8443, 2053, 2083, 2087, 2096, 8080, 8081, 8082, 8880, 8888):
+            if candidate not in candidates:
+                candidates.append(candidate)
+        used_by_ws = {int(v) for k, v in ws["ports"].items()
+                      if k != proto and ws["enabled"].get(k)}
+        port = None
+        for candidate in candidates:
+            if candidate == 8181 or candidate in used_by_ws:
+                continue
+            probe = subprocess.run(
+                ["bash", "-lc", f"ss -lntH '( sport = :{candidate} )'"],
+                text=True, capture_output=True
+            )
+            # Conserva el puerto actual aunque ya esté escuchando por xray-ws.
+            if not probe.stdout.strip() or (ws["enabled"].get(proto) and candidate == current):
+                port = candidate
+                break
+        if port is None:
+            raise RuntimeError("No se encontró un puerto TCP libre. Introduce uno manualmente.")
+    else:
         try:
-            port = int(ask(f"Puerto TCP para {proto.upper()}", str(ws["ports"].get(proto, defaults[proto]))))
-            if not 1 <= port <= 65535 or port == 8181:
-                raise ValueError()
-            if port in [int(v) for k, v in ws["ports"].items()
-                        if k != proto and ws["enabled"].get(k)]:
-                raise ValueError()
-            break
+            port = int(raw_port)
         except ValueError:
-            print("Puerto inválido, reservado para XHTTP o utilizado por otro protocolo WS.")
+            raise ValueError("Puerto no válido.")
+        if not 1 <= port <= 65535 or port == 8181:
+            raise ValueError("Puerto inválido o reservado para XHTTP.")
+        if port in [int(v) for k, v in ws["ports"].items()
+                    if k != proto and ws["enabled"].get(k)]:
+            raise ValueError("Ese puerto ya está asignado a otro protocolo WS.")
     ws["ports"][proto] = port
     ws["enabled"][proto] = True
     save(data)
@@ -182,7 +204,7 @@ def build(data):
         elif proto == "vmess":
             settings = {"clients":[{"id":u["uuid"],"alterId":0,"email":u["name"]} for u in users]}
         else:
-            settings = {"clients":[{"password":u["trojan_password"],"email":u["name"]} for u in users]}
+            settings = {"clients":[{"password":u["uuid"],"email":u["name"]} for u in users]}
         inbound = {"tag":f"{proto}-ws-in","listen":"0.0.0.0","port":port,"protocol":proto,
                    "settings":settings,"streamSettings":ss}
         inbounds.append(inbound)
@@ -213,9 +235,10 @@ def sync(data=None):
         key_pub = subprocess.check_output(["openssl","pkey","-in",str(key),"-pubout"])
         if cert_pub.strip() != key_pub.strip():
             raise RuntimeError("La clave privada no corresponde al certificado TLS.")
+    # Trojan autentica con una contraseña; usamos el mismo UUID de la cuenta
+    # para que el usuario tenga una sola credencial en los cuatro protocolos.
     for u in data["users"]:
-        if not u.get("trojan_password"):
-            u["trojan_password"] = secrets.token_urlsafe(24)
+        u["trojan_password"] = u["uuid"]
     save(data)
     candidate = CONFIG.with_suffix(".candidate.json")
     candidate.write_text(json.dumps(build(data),indent=2)+"\n")
@@ -289,11 +312,12 @@ WantedBy=multi-user.target
                 subprocess.run(["systemctl","disable","--now",SERVICE],check=False)
         raise
 
-def links(data, user):
+def links(data, user, only_proto=None):
     ws=data["ws"]; address=data.get("address",""); host=ws.get("domain",data.get("host",address))
     tls=bool(ws.get("tls")); sec="tls" if tls else "none"; path=ws.get("path",DEFAULT_PATH)
     result=[]
     for proto in ("vless","vmess","trojan"):
+        if only_proto and proto != only_proto: continue
         if not ws["enabled"].get(proto): continue
         port=int(ws["ports"][proto]); name=urllib.parse.quote(user["name"],safe="")
         q=urllib.parse.urlencode({"type":"ws","security":sec,"host":host,"path":path,"sni":host if tls else ""})
@@ -303,7 +327,7 @@ def links(data, user):
             obj={"v":"2","ps":user["name"],"add":address,"port":str(port),"id":user["uuid"],"aid":"0","scy":"auto","net":"ws","type":"none","host":host,"path":path,"tls":"tls" if tls else ""}
             result.append("VMESS-WS: vmess://"+base64.b64encode(json.dumps(obj,separators=(",",":")).encode()).decode())
         else:
-            result.append("TROJAN-WS: trojan://"+urllib.parse.quote(user["trojan_password"],safe="")+"@"+address+":"+str(port)+"?"+q+"#"+name)
+            result.append("TROJAN-WS: trojan://"+urllib.parse.quote(user["uuid"],safe="")+"@"+address+":"+str(port)+"?"+q+"#"+name)
     return result
 
 def protocol_menu(data, proto):
@@ -343,13 +367,30 @@ def main():
     elif command=="configure":
         configure(data)
     elif command=="export":
+        if len(sys.argv) < 3:
+            raise SystemExit("Uso: vless-ws-manager export NOMBRE [vless|vmess|trojan]")
         user=next((u for u in data["users"] if u["name"]==sys.argv[2]),None)
         if not user:
             raise SystemExit("Usuario no encontrado")
+        if user.get("expires_at") is not None and int(user["expires_at"]) <= int(time.time()):
+            raise SystemExit("El usuario está vencido; no se genera el enlace.")
+        only_proto = sys.argv[3].lower() if len(sys.argv) > 3 else None
+        if only_proto and only_proto not in ("vless","vmess","trojan"):
+            raise SystemExit("Protocolo no válido")
+        if only_proto and not data["ws"]["enabled"].get(only_proto):
+            raise SystemExit("Ese protocolo WS está desactivado.")
         if any(data["ws"]["enabled"].get(p) for p in ("vless","vmess","trojan")):
             sync(data)
-            for line in links(data,user):
+            for line in links(data,user,only_proto):
                 print(line)
+    elif command=="configure-protocol":
+        if len(sys.argv) < 3:
+            raise SystemExit("Uso: vless-ws-manager configure-protocol PROTOCOLO")
+        configure_protocol(data,sys.argv[2].lower())
+    elif command=="disable-protocol":
+        if len(sys.argv) < 3:
+            raise SystemExit("Uso: vless-ws-manager disable-protocol PROTOCOLO")
+        disable_protocol(data,sys.argv[2].lower())
     elif command=="status":
         main_status(data)
     else:
