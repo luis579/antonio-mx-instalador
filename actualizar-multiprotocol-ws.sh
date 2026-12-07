@@ -104,7 +104,7 @@ with open(source, encoding="utf-8") as src, open(target, "w", encoding="utf-8") 
             inside = True
             found = True
             continue
-        if inside and line.rstrip("\\n") == "PYTHON":
+        if inside and line.rstrip("\n") == "PYTHON":
             break
         if inside:
             dst.write(line)
