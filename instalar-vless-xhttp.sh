@@ -555,7 +555,7 @@ def ws_admin_menu(s):
         if choice == "4":
             subprocess.run([str(WS_MANAGER), "configure-tls"], check=False)
         elif choice == "5":
-            subprocess.run([str(WS_MANAGER), "status"], check=False)
+            show_services_status(data)
         elif choice == "0":
             return
         else:
