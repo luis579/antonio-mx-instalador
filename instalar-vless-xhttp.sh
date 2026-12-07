@@ -846,7 +846,7 @@ if __name__ == "__main__":
 PYTHON
 chmod 700 "$APP"
 echo "== Instalando módulo WS aislado =="
-curl -fsSL "https://raw.githubusercontent.com/luis579/antonio-mx-instalador/6866096b819c648e49422192ad7298b5a8d19e53/multiprotocol-ws-manager.py" -o /usr/local/bin/vless-ws-manager
+curl -fsSL "https://raw.githubusercontent.com/luis579/antonio-mx-instalador/f9679f236ae43d6e80e429a65e91d2a585a628d3/multiprotocol-ws-manager.py" -o /usr/local/bin/vless-ws-manager
 chmod 700 /usr/local/bin/vless-ws-manager
 python3 -m py_compile "$APP" /usr/local/bin/vless-ws-manager
 chown root:root "$APP"
