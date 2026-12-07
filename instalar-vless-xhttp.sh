@@ -466,8 +466,11 @@ def export_user(s, user):
 
 def sync_ws():
     if not WS_MANAGER.is_file():
-        print("Administrador WS no instalado; XHTTP permanece independiente.")
-        return False
+        # Compatibilidad con instalaciones XHTTP anteriores a la integración WS.
+        # Si no existe el módulo WS, no hay servicio WS que sincronizar:
+        # las operaciones XHTTP deben seguir funcionando normalmente.
+        print("Módulo WS no instalado; se conserva el funcionamiento independiente de XHTTP.")
+        return True
     result = subprocess.run([str(WS_MANAGER), "sync"], text=True)
     return result.returncode == 0
 
