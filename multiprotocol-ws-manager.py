@@ -72,10 +72,10 @@ def obtain_certificate(domain):
     hook_dir.mkdir(parents=True, exist_ok=True)
     hook = hook_dir / "antonio-mx-xray-ws-reload"
     hook.write_text(
-        "#!/bin/sh\\n"
-        + f'if [ "$RENEWED_LINEAGE" = "/etc/letsencrypt/live/{domain}" ]; then\\n'
-        + "  systemctl restart xray-ws.service\\n"
-        + "fi\\n"
+        "#!/bin/sh\n"
+        + f'if [ "$RENEWED_LINEAGE" = "/etc/letsencrypt/live/{domain}" ]; then\n'
+        + "  systemctl restart xray-ws.service\n"
+        + "fi\n"
     )
     os.chmod(hook, 0o700)
     subprocess.run(["systemctl", "enable", "--now", "certbot.timer"], check=False)
