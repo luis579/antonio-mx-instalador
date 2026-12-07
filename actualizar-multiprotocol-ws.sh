@@ -100,7 +100,7 @@ inside = False
 found = False
 with open(source, encoding="utf-8") as src, open(target, "w", encoding="utf-8") as dst:
     for line in src:
-        if line.rstrip("\\n") == 'cat > "$APP" <<\'PYTHON\'':
+        if line.rstrip("\n") == 'cat > "$APP" <<\'PYTHON\'':
             inside = True
             found = True
             continue
