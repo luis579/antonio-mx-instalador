@@ -97,6 +97,7 @@ def configure_protocol(data, proto):
     if proto not in ("vless", "vmess", "trojan"):
         raise ValueError("Protocolo no válido")
     ws = data["ws"]
+    previous_ws = json.loads(json.dumps(ws))
     defaults = {"vless": 8080, "vmess": 8081, "trojan": 8082}
     print(f"\\nConfiguración independiente: {proto.upper()} WS")
     current = int(ws["ports"].get(proto, defaults[proto]))
@@ -135,7 +136,16 @@ def configure_protocol(data, proto):
     ws["ports"][proto] = port
     ws["enabled"][proto] = True
     save(data)
-    sync(data)
+    try:
+        sync(data)
+    except Exception:
+        data["ws"] = previous_ws
+        save(data)
+        try:
+            sync(data)
+        except Exception:
+            pass
+        raise
     print(f"{proto.upper()} WS quedó habilitado en TCP {port}.")
     print("Los demás protocolos conservan su estado y sus puertos.")
 
@@ -144,6 +154,7 @@ def disable_protocol(data, proto):
     if proto not in ("vless", "vmess", "trojan"):
         raise ValueError("Protocolo no válido")
     ws = data["ws"]
+    previous_ws = json.loads(json.dumps(ws))
     if not ws["enabled"].get(proto):
         print(f"{proto.upper()} WS ya está deshabilitado.")
         return
@@ -153,12 +164,22 @@ def disable_protocol(data, proto):
         return
     ws["enabled"][proto] = False
     save(data)
-    sync(data)
+    try:
+        sync(data)
+    except Exception:
+        data["ws"] = previous_ws
+        save(data)
+        try:
+            sync(data)
+        except Exception:
+            pass
+        raise
     print(f"{proto.upper()} WS desactivado. Los otros protocolos no se modificaron.")
 
 
 def configure_tls(data):
     ws = data["ws"]
+    previous_ws = json.loads(json.dumps(ws))
     enabled = ask("Activar TLS compartido para los protocolos WS habilitados? (s/n)",
                   "s" if ws.get("tls") else "n").lower() in ("s", "si", "sí", "y")
     if enabled:
@@ -175,7 +196,16 @@ def configure_tls(data):
                 return
         ws["tls"] = False
     save(data)
-    sync(data)
+    try:
+        sync(data)
+    except Exception:
+        data["ws"] = previous_ws
+        save(data)
+        try:
+            sync(data)
+        except Exception:
+            pass
+        raise
     print("TLS compartido actualizado para los protocolos WS activos.")
 
 
