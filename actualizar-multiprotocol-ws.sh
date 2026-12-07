@@ -5,13 +5,16 @@ set -Eeuo pipefail
 umask 077
 
 REPO="luis579/antonio-mx-instalador"
-MODULE_COMMIT="8b8aa0cc3e0413c75015064ce8720805a292b3f5"
+MODULE_COMMIT="f495931c01a2bbda3ba054f130083d22a9725b79"
 MODULE_URL="https://raw.githubusercontent.com/${REPO}/${MODULE_COMMIT}/multiprotocol-ws-manager.py"
+INSTALLER_COMMIT="cf55dd61c2205d88b2ced252d86da263ce4f6efe"
+INSTALLER_URL="https://raw.githubusercontent.com/${REPO}/${INSTALLER_COMMIT}/instalar-vless-xhttp.sh"
 BASE="/etc/xray-vless-xhttp"
 STATE="${BASE}/manager.json"
 XHTTP_CONFIG="${BASE}/config.json"
 XHTTP_UNIT="/etc/systemd/system/xray-xhttp.service"
 MODULE="/usr/local/bin/vless-ws-manager"
+APP="/usr/local/bin/vless-xhttp-manager"
 WS_CONFIG="${BASE}/ws-config.json"
 WS_UNIT="/etc/systemd/system/xray-ws.service"
 SYNC_UNIT="/etc/systemd/system/vless-ws-sync.service"
@@ -29,7 +32,7 @@ rollback(){
   if (( SUCCESS == 0 )); then
     echo "ERROR: actualización incompleta; restaurando los archivos anteriores..."
     systemctl disable --now vless-ws-sync.timer >/dev/null 2>&1 || true
-    for pair in "module:$MODULE" "state:$STATE" "wsconfig:$WS_CONFIG" "wsunit:$WS_UNIT" "syncunit:$SYNC_UNIT" "synctimer:$SYNC_TIMER"; do
+    for pair in "manager:$APP" "module:$MODULE" "state:$STATE" "wsconfig:$WS_CONFIG" "wsunit:$WS_UNIT" "syncunit:$SYNC_UNIT" "synctimer:$SYNC_TIMER"; do
       key="${pair%%:*}"; path="${pair#*:}"
       if [[ -f "$BACKUP/${key}.present" ]]; then
         install -D -m "$(cat "$BACKUP/${key}.mode")" "$BACKUP/${key}.backup" "$path"
@@ -80,6 +83,7 @@ save_file(){
     cp -a "$path" "$BACKUP/${key}.backup"
   fi
 }
+save_file manager "$APP"
 save_file module "$MODULE"
 save_file state "$STATE"
 save_file wsconfig "$WS_CONFIG"
@@ -87,15 +91,40 @@ save_file wsunit "$WS_UNIT"
 save_file syncunit "$SYNC_UNIT"
 save_file synctimer "$SYNC_TIMER"
 
+echo "Descargando administrador integrado desde commit fijo: $INSTALLER_COMMIT"
+curl --fail --silent --show-error --location "$INSTALLER_URL" -o "$TMP/installer.sh"
+python3 - "$TMP/installer.sh" "$TMP/vless-xhttp-manager.py" <<'PY'
+import sys
+source, target = sys.argv[1:]
+inside = False
+found = False
+with open(source, encoding="utf-8") as src, open(target, "w", encoding="utf-8") as dst:
+    for line in src:
+        if line.rstrip("\n") == 'cat > "$APP" <<\'PYTHON\'':
+            inside = True
+            found = True
+            continue
+        if inside and line.rstrip("\n") == "PYTHON":
+            break
+        if inside:
+            dst.write(line)
+if not found:
+    raise SystemExit("No se encontró el código del administrador dentro del instalador.")
+PY
+python3 -m py_compile "$TMP/vless-xhttp-manager.py"
+grep -q 'def ws_admin_menu' "$TMP/vless-xhttp-manager.py"
+grep -q 'configure-protocol' "$TMP/vless-xhttp-manager.py"
+
 echo "Descargando módulo WS desde commit fijo: $MODULE_COMMIT"
 curl --fail --silent --show-error --location "$MODULE_URL" -o "$TMP/vless-ws-manager.py"
 python3 -m py_compile "$TMP/vless-ws-manager.py"
 grep -q 'def sync' "$TMP/vless-ws-manager.py"
 grep -q 'xray-ws.service' "$TMP/vless-ws-manager.py"
 
+install -o root -g root -m 0700 "$TMP/vless-xhttp-manager.py" "$APP"
 install -o root -g root -m 0700 "$TMP/vless-ws-manager.py" "$TMP/vless-ws-manager"
 install -o root -g root -m 0700 "$TMP/vless-ws-manager" "$MODULE"
-python3 -m py_compile "$MODULE"
+python3 -m py_compile "$APP" "$MODULE"
 
 cat > "$SYNC_UNIT" <<EOF
 [Unit]
@@ -148,7 +177,10 @@ if (( XHTTP_WAS_ACTIVE )); then
 fi
 
 SUCCESS=1
-echo "Actualización del módulo WS completada."
+echo "Actualización del administrador unificado XHTTP + WS completada."
+echo "Menú WS integrado: VLESS WS, VMess WS y Trojan WS."
+echo "Cada protocolo permite puerto automático (Enter) o puerto manual."
+echo "TLS sigue siendo opcional y compartido; por defecto las instalaciones nuevas usan SIN TLS."
 echo "Backup: $BACKUP"
 echo "XHTTP: config.json sin cambios (SHA256 verificado); servicio no reiniciado."
 echo "Sincronización WS: timer cada 2 minutos."
