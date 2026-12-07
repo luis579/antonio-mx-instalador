@@ -562,6 +562,107 @@ def ws_admin_menu(s):
             print("Opción no válida.")
 
 
+
+def service_is_active(unit):
+    return subprocess.run(
+        ["systemctl", "is-active", "--quiet", unit],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL
+    ).returncode == 0
+
+
+def port_is_listening(port):
+    if not port:
+        return False
+    result = subprocess.run(
+        ["ss", "-lntH", f"( sport = :{int(port)} )"],
+        text=True,
+        capture_output=True,
+        check=False
+    )
+    return bool(result.stdout.strip())
+
+
+def service_pid(unit):
+    result = subprocess.run(
+        ["systemctl", "show", "-p", "MainPID", "--value", unit],
+        text=True,
+        capture_output=True,
+        check=False
+    )
+    return result.stdout.strip() or "0"
+
+
+def show_services_status(s):
+    print("""
+╔══════════════════════════════════════════════════════════════╗
+║             ANTONIO MX • ESTADO DE SERVICIOS                ║
+╚══════════════════════════════════════════════════════════════╝""")
+
+    # XHTTP tiene su propia unidad systemd y configuración.
+    xhttp_port = PORT
+    try:
+        if CONFIG.is_file():
+            xcfg = json.loads(CONFIG.read_text())
+            for inbound in xcfg.get("inbounds", []):
+                if inbound.get("tag") == "vless-xhttp-in":
+                    xhttp_port = int(inbound.get("port", PORT))
+                    break
+    except Exception:
+        pass
+
+    xhttp_unit = "xray-xhttp.service"
+    xhttp_active = service_is_active(xhttp_unit)
+    xhttp_listening = port_is_listening(xhttp_port)
+    if xhttp_active and xhttp_listening:
+        xhttp_state = "ACTIVO"
+    elif xhttp_active:
+        xhttp_state = "ALERTA: SIN PUERTO ESCUCHANDO"
+    else:
+        xhttp_state = "INACTIVO"
+
+    print("\n[ VLESS XHTTP ]")
+    print(f"  Estado : {xhttp_state}")
+    print(f"  Unidad : {xhttp_unit}")
+    print(f"  Puerto : TCP {xhttp_port}")
+    print(f"  PID    : {service_pid(xhttp_unit)}")
+
+    # Los tres protocolos WS comparten xray-ws.service, pero cada uno
+    # tiene su propio inbound y puerto. Se comprueba cada listener por separado.
+    ws = (s or {}).get("ws", {})
+    enabled = ws.get("enabled", {})
+    ports = ws.get("ports", {})
+    ws_unit = "xray-ws.service"
+    ws_active = service_is_active(ws_unit)
+    ws_pid = service_pid(ws_unit)
+
+    for proto, label in (
+        ("vless", "VLESS WS"),
+        ("vmess", "VMESS WS"),
+        ("trojan", "TROJAN WS")
+    ):
+        configured = bool(enabled.get(proto))
+        port = ports.get(proto)
+        listening = port_is_listening(port) if configured and port else False
+
+        if not configured:
+            state = "DESACTIVADO"
+        elif ws_active and listening:
+            state = "ACTIVO"
+        elif ws_active:
+            state = "ALERTA: SIN PUERTO ESCUCHANDO"
+        else:
+            state = "CONFIGURADO, PERO INACTIVO"
+
+        print(f"\n[ {label} ]")
+        print(f"  Estado : {state}")
+        print(f"  Unidad : {ws_unit} (proceso WS compartido)")
+        print(f"  Puerto : TCP {port if port else 'NO CONFIGURADO'}")
+        print(f"  PID    : {ws_pid if ws_active else '0'}")
+
+    print("\nLeyenda: ACTIVO = unidad activa y puerto escuchando.")
+    print("Consulta detallada: systemctl status xray-xhttp xray-ws --no-pager")
+
 def setup():
     if STATE.exists():
         print("Ya existe una configuración. No se sobrescribirá.")
@@ -852,7 +953,7 @@ def menu():
 4. Eliminar usuario
 5. Listar usuarios y vencimientos
 6. Generar enlace y JSON de usuario
-7. Estado del servicio
+7. Estado de todos los servicios (XHTTP + WS)
 8. Ver últimos errores
 9. Desinstalar administrador y borrar sus datos
 10. Administrar VLESS / VMess / Trojan WS
@@ -894,9 +995,7 @@ def menu():
                 print("No hay configuración.")
 
         elif choice == "7":
-            run([
-                "systemctl", "status", SERVICE, "--no-pager"
-            ], check=False)
+            show_services_status(s or {})
             run([
                 "systemctl", "list-timers",
                 "vless-xhttp-expire.timer"
