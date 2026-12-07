@@ -93,43 +93,76 @@ def obtain_certificate(domain):
     subprocess.run(["systemctl", "enable", "--now", "certbot.timer"], check=False)
     return str(cert), str(key)
 
-def configure(data):
+def configure_protocol(data, proto):
+    if proto not in ("vless", "vmess", "trojan"):
+        raise ValueError("Protocolo no válido")
     ws = data["ws"]
-    print("\nProtocolos WS independientes (XHTTP no se modifica)")
-    for proto in ("vless", "vmess", "trojan"):
-        enabled = ask(f"Activar {proto.upper()} WS? (s/n)", "n").lower() in ("s","si","sí","y")
-        ws["enabled"][proto] = enabled
-        if enabled:
-            while True:
-                try:
-                    port = int(ask(f"Puerto TCP para {proto.upper()}", str({"vless":8080,"vmess":8081,"trojan":8082}[proto])))
-                    if not 1 <= port <= 65535 or port == 8181:
-                        raise ValueError()
-                    if port in [v for k,v in ws["ports"].items() if k != proto and ws["enabled"].get(k)]:
-                        raise ValueError()
-                    ws["ports"][proto] = port
-                    break
-                except ValueError:
-                    print("Puerto inválido o duplicado; 8181 está reservado para XHTTP.")
-    ws["path"] = ask("Ruta WebSocket", ws.get("path", DEFAULT_PATH))
-    if not ws["path"].startswith("/") or any(c in ws["path"] for c in " ?#"):
-        print("Ruta inválida; se conserva la anterior.")
-        ws["path"] = DEFAULT_PATH
-    tls = ask("Usar TLS para los protocolos WS activos? (s/n)", "n").lower() in ("s","si","sí","y")
-    ws["tls"] = tls
-    if tls:
-        domain = ask("Dominio DNS apuntando a este VPS", data.get("host", data.get("address","")))
+    defaults = {"vless": 8080, "vmess": 8081, "trojan": 8082}
+    print(f"\\nConfiguración independiente: {proto.upper()} WS")
+    while True:
+        try:
+            port = int(ask(f"Puerto TCP para {proto.upper()}", str(ws["ports"].get(proto, defaults[proto]))))
+            if not 1 <= port <= 65535 or port == 8181:
+                raise ValueError()
+            if port in [int(v) for k, v in ws["ports"].items()
+                        if k != proto and ws["enabled"].get(k)]:
+                raise ValueError()
+            break
+        except ValueError:
+            print("Puerto inválido, reservado para XHTTP o utilizado por otro protocolo WS.")
+    ws["ports"][proto] = port
+    ws["enabled"][proto] = True
+    save(data)
+    sync(data)
+    print(f"{proto.upper()} WS quedó habilitado en TCP {port}.")
+    print("Los demás protocolos conservan su estado y sus puertos.")
+
+
+def disable_protocol(data, proto):
+    if proto not in ("vless", "vmess", "trojan"):
+        raise ValueError("Protocolo no válido")
+    ws = data["ws"]
+    if not ws["enabled"].get(proto):
+        print(f"{proto.upper()} WS ya está deshabilitado.")
+        return
+    confirm = ask(f"Escribe SI para desactivar únicamente {proto.upper()} WS", "NO")
+    if confirm != "SI":
+        print("Operación cancelada.")
+        return
+    ws["enabled"][proto] = False
+    save(data)
+    sync(data)
+    print(f"{proto.upper()} WS desactivado. Los otros protocolos no se modificaron.")
+
+
+def configure_tls(data):
+    ws = data["ws"]
+    enabled = ask("Activar TLS compartido para los protocolos WS habilitados? (s/n)",
+                  "s" if ws.get("tls") else "n").lower() in ("s", "si", "sí", "y")
+    if enabled:
+        domain = ask("Dominio DNS apuntando a esta VPS",
+                     ws.get("domain", data.get("host", data.get("address", ""))))
         cert, key = obtain_certificate(domain)
         ws["domain"], ws["cert"], ws["key"] = domain, cert, key
-    original = json.loads(json.dumps(data))
-    try:
-        save(data)
-        sync(data)
-    except Exception:
-        data.clear()
-        data.update(original)
-        save(data)
-        raise
+        ws["tls"] = True
+    else:
+        if any(ws["enabled"].get(p) for p in ("vless", "vmess", "trojan")):
+            confirm = ask("Esto quitará TLS de TODOS los WS activos. Escribe SI para confirmar", "NO")
+            if confirm != "SI":
+                print("Se conserva la configuración TLS actual.")
+                return
+        ws["tls"] = False
+    save(data)
+    sync(data)
+    print("TLS compartido actualizado para los protocolos WS activos.")
+
+
+def configure(data):
+    print("\\nConfiguración individual de protocolos WS")
+    for proto in ("vless", "vmess", "trojan"):
+        state = "ACTIVO" if data["ws"]["enabled"].get(proto) else "DESACTIVADO"
+        print(f"  {proto.upper()}: {state}")
+    print("Usa el menú individual para activar o desactivar cada protocolo.")
 
 def build(data):
     ws = data["ws"]
@@ -273,8 +306,36 @@ def links(data, user):
             result.append("TROJAN-WS: trojan://"+urllib.parse.quote(user["trojan_password"],safe="")+"@"+address+":"+str(port)+"?"+q+"#"+name)
     return result
 
+def protocol_menu(data, proto):
+    while True:
+        ws = data["ws"]
+        active = bool(ws["enabled"].get(proto))
+        state = f"ACTIVO • TCP {ws['ports'].get(proto, 'N/D')}" if active else "NO INSTALADO / DESACTIVADO"
+        print(f"\\nANTONIO MX • {proto.upper()} WS")
+        print(f"Estado: {state}")
+        print("1. Instalar / activar / configurar solo este protocolo")
+        print("2. Desactivar solo este protocolo")
+        print("3. Ver datos de conexión y estado")
+        print("0. Volver")
+        choice = ask("Opción", "0")
+        if choice == "1":
+            configure_protocol(data, proto)
+        elif choice == "2":
+            disable_protocol(data, proto)
+        elif choice == "3":
+            print(f"Protocolo: {proto.upper()}")
+            print(f"Estado: {'ACTIVO' if active else 'DESACTIVADO'}")
+            print(f"Puerto TCP: {ws['ports'].get(proto, 'No configurado')}")
+            print(f"TLS compartido: {'Sí' if ws.get('tls') else 'No'}")
+        elif choice == "0":
+            return
+        else:
+            print("Opción no válida.")
+
+
 def main():
-    if os.geteuid()!=0: raise SystemExit("Ejecuta como root.")
+    if os.geteuid()!=0:
+        raise SystemExit("Ejecuta como root.")
     command=sys.argv[1] if len(sys.argv)>1 else "menu"
     data=load()
     if command=="sync":
@@ -283,18 +344,40 @@ def main():
         configure(data)
     elif command=="export":
         user=next((u for u in data["users"] if u["name"]==sys.argv[2]),None)
-        if not user: raise SystemExit("Usuario no encontrado")
+        if not user:
+            raise SystemExit("Usuario no encontrado")
         if any(data["ws"]["enabled"].get(p) for p in ("vless","vmess","trojan")):
             sync(data)
-            for line in links(data,user): print(line)
+            for line in links(data,user):
+                print(line)
     elif command=="status":
-        print(json.dumps(data["ws"],indent=2))
-        subprocess.run(["systemctl","status",SERVICE,"--no-pager"],check=False)
+        main_status(data)
     else:
-        print("1. Configurar protocolos WS / TLS\n2. Estado WS\n0. Salir")
-        choice=ask("Opción","0")
-        if choice=="1": configure(data)
-        elif choice=="2": main_status(data)
+        while True:
+            ws = data["ws"]
+            print("\\n╔══════════════════════════════════════════════════════╗")
+            print("║       ANTONIO MX • ADMINISTRADOR WS / TLS           ║")
+            print("╚══════════════════════════════════════════════════════╝")
+            for index, proto in enumerate(("vless", "vmess", "trojan"), 1):
+                state = "ACTIVO" if ws["enabled"].get(proto) else "NO INSTALADO"
+                port = ws["ports"].get(proto, "—")
+                print(f"{index}. {proto.upper():7} • {state} • TCP {port}")
+            print("4. Configurar TLS compartido para WS")
+            print("5. Estado general de WS")
+            print("0. Salir")
+            choice = ask("Opción", "0")
+            if choice in ("1", "2", "3"):
+                protocol_menu(data, ("vless", "vmess", "trojan")[int(choice)-1])
+                data = load()
+            elif choice == "4":
+                configure_tls(data)
+                data = load()
+            elif choice == "5":
+                main_status(data)
+            elif choice == "0":
+                return
+            else:
+                print("Opción no válida.")
 
 def main_status(data):
     print(json.dumps(data["ws"],indent=2))
