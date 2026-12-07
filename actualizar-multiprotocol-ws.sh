@@ -5,9 +5,9 @@ set -Eeuo pipefail
 umask 077
 
 REPO="luis579/antonio-mx-instalador"
-MODULE_COMMIT="6c0fbe2cf4d015b61e3656696286457e348e0bcf"
+MODULE_COMMIT="f495931c01a2bbda3ba054f130083d22a9725b79"
 MODULE_URL="https://raw.githubusercontent.com/${REPO}/${MODULE_COMMIT}/multiprotocol-ws-manager.py"
-INSTALLER_COMMIT="d7a1ba001acc7acd4ca7b80ace23c1be0e2c581d"
+INSTALLER_COMMIT="cf55dd61c2205d88b2ced252d86da263ce4f6efe"
 INSTALLER_URL="https://raw.githubusercontent.com/${REPO}/${INSTALLER_COMMIT}/instalar-vless-xhttp.sh"
 BASE="/etc/xray-vless-xhttp"
 STATE="${BASE}/manager.json"
