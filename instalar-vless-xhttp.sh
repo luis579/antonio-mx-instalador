@@ -553,9 +553,7 @@ def ws_admin_menu(s):
             continue
 
         if choice == "4":
-            subprocess.run([str(WS_MANAGER), "configure"], check=False)
-            # El comando configure muestra estado; TLS se configura desde la opción dedicada del módulo.
-            subprocess.run([str(WS_MANAGER)], check=False)
+            subprocess.run([str(WS_MANAGER), "configure-tls"], check=False)
         elif choice == "5":
             subprocess.run([str(WS_MANAGER), "status"], check=False)
         elif choice == "0":
