@@ -7,7 +7,7 @@ umask 077
 REPO="luis579/antonio-mx-instalador"
 MODULE_COMMIT="6c0fbe2cf4d015b61e3656696286457e348e0bcf"
 MODULE_URL="https://raw.githubusercontent.com/${REPO}/${MODULE_COMMIT}/multiprotocol-ws-manager.py"
-INSTALLER_COMMIT="07d7374937d19f191ab1c996443bb62a4e332cb0"
+INSTALLER_COMMIT="d7a1ba001acc7acd4ca7b80ace23c1be0e2c581d"
 INSTALLER_URL="https://raw.githubusercontent.com/${REPO}/${INSTALLER_COMMIT}/instalar-vless-xhttp.sh"
 BASE="/etc/xray-vless-xhttp"
 STATE="${BASE}/manager.json"
