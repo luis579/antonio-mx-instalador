@@ -220,11 +220,12 @@ WantedBy=multi-user.target
         old_unit = UNIT.read_bytes() if UNIT.exists() else None
         old_unit_mode = (UNIT.stat().st_mode & 0o777) if UNIT.exists() else 0o644
         ws_was_active = subprocess.run(["systemctl","is-active","--quiet",SERVICE]).returncode == 0
-        UNIT.write_text(unit); os.chmod(UNIT,0o644)
         new = candidate.read_bytes()
-        if old == new:
+        unit_changed = old_unit != unit.encode()
+        if old == new and not unit_changed:
             candidate.unlink(missing_ok=True)
             return
+        UNIT.write_text(unit); os.chmod(UNIT,0o644)
         backup = CONFIG.with_suffix(".json.backup")
         if old is not None: shutil.copy2(CONFIG,backup)
         candidate.replace(CONFIG); os.chmod(CONFIG,0o600)
